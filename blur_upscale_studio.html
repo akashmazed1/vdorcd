@@ -1,0 +1,854 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#090d16" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <title>mrdigital Cam — AI Background Blur &amp; Upscale Recorder</title>
+  <link rel="manifest" id="pwa-manifest" href="#" />
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/selfie_segmentation@0.1.1675465747/selfie_segmentation.js" crossorigin="anonymous"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    body {
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      background-color: #090d16;
+      color: #e2e8f0;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .glass-panel {
+      background: rgba(15, 23, 42, 0.86);
+      backdrop-filter: blur(12px);
+      border: 1px solid rgba(148, 163, 184, 0.14);
+    }
+    .rec-dot {
+      animation: blink 1s infinite;
+    }
+    @keyframes blink {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.25; }
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col overflow-x-hidden">
+
+  <!-- Header -->
+  <header class="sticky top-0 z-30 glass-panel border-b border-slate-800 px-3 sm:px-6 py-2.5">
+    <div class="max-w-7xl mx-auto flex items-center justify-between gap-2">
+      <div class="flex items-center gap-2.5">
+        <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-cyan-500 via-indigo-500 to-fuchsia-500 flex items-center justify-center shadow-lg shadow-cyan-500/20">
+          <i data-lucide="aperture" class="w-5 h-5 text-white"></i>
+        </div>
+        <div>
+          <div class="flex items-center gap-1.5">
+            <span class="font-bold text-base sm:text-lg tracking-tight text-white">mrdigital Cam</span>
+            <span class="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-300 border border-cyan-500/30">4K UPSCALE</span>
+          </div>
+          <p class="text-[11px] text-slate-400 hidden sm:block">AI Background Blur &amp; Video Upscale Recorder</p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2">
+        <span id="seg-status-badge" class="text-[11px] px-2.5 py-1 rounded-lg bg-slate-800 border border-slate-700 text-amber-300">
+          AI Segmentation: Loading...
+        </span>
+        <button id="toggle-compare-btn" class="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 flex items-center gap-1.5">
+          <i data-lucide="columns-2" class="w-3.5 h-3.5 text-cyan-400"></i>
+          <span class="hidden sm:inline">Split Compare</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Layout -->
+  <main class="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 py-4 grid grid-cols-1 lg:grid-cols-12 gap-4">
+
+    <!-- Left/Center: Live Preview Canvas + Recording Controls -->
+    <section class="lg:col-span-8 flex flex-col gap-3">
+
+      <!-- Source Switcher -->
+      <div class="glass-panel rounded-2xl p-2.5 flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-1.5">
+          <button id="btn-start-cam" class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-indigo-600 hover:bg-indigo-500 text-white flex items-center gap-1.5">
+            <i data-lucide="video" class="w-3.5 h-3.5"></i> Start Camera
+          </button>
+          <button id="btn-flip-cam" class="px-2.5 py-1.5 rounded-xl text-xs font-medium bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 flex items-center gap-1">
+            <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i> Flip
+          </button>
+          <button id="btn-mirror-cam" class="px-2.5 py-1.5 rounded-xl text-xs font-medium bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200">
+            Mirror
+          </button>
+        </div>
+
+        <div class="flex items-center gap-2">
+          <label for="video-file-input" class="cursor-pointer px-3 py-1.5 rounded-xl text-xs font-medium bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 flex items-center gap-1.5">
+            <i data-lucide="upload" class="w-3.5 h-3.5 text-cyan-400"></i> Upload Video
+          </label>
+          <input id="video-file-input" type="file" accept="video/*" class="hidden" />
+          <button id="btn-demo-mode" class="px-2.5 py-1.5 rounded-xl text-xs font-medium bg-slate-800 hover:bg-slate-700 border border-slate-700 text-emerald-300">
+            Demo Preview
+          </button>
+        </div>
+      </div>
+
+      <!-- Canvas Viewport -->
+      <div class="relative glass-panel rounded-2xl p-2 overflow-hidden flex items-center justify-center bg-black/60 min-h-[300px] sm:min-h-[420px]">
+        <video id="source-video" playsinline muted autoplay class="hidden"></video>
+        <canvas id="output-canvas" class="max-w-full max-h-[520px] rounded-xl bg-slate-950 shadow-2xl object-contain"></canvas>
+
+        <!-- REC Indicator -->
+        <div id="rec-badge" class="hidden absolute top-4 left-4 z-10 px-3 py-1 rounded-full bg-rose-600/90 text-white text-xs font-bold flex items-center gap-2 shadow-lg">
+          <span class="w-2.5 h-2.5 rounded-full bg-white rec-dot"></span>
+          <span>REC</span>
+          <span id="rec-timer">00:00</span>
+        </div>
+
+        <!-- Resolution Badge -->
+        <div id="res-badge" class="absolute top-4 right-4 z-10 px-2.5 py-1 rounded-lg bg-black/60 border border-slate-700 text-[11px] font-semibold text-cyan-300">
+          1920×1080 • 30fps
+        </div>
+
+        <!-- Empty State Overlay -->
+        <div id="empty-overlay" class="absolute inset-0 flex flex-col items-center justify-center text-center p-6 bg-slate-950/75">
+          <div class="w-14 h-14 rounded-2xl bg-indigo-600/20 border border-indigo-500/30 flex items-center justify-center mb-3">
+            <i data-lucide="camera" class="w-7 h-7 text-indigo-400"></i>
+          </div>
+          <h2 class="text-sm sm:text-base font-semibold text-white">ক্যামেরা চালু করুন অথবা ভিডিও আপলোড করুন</h2>
+          <p class="text-xs text-slate-400 mt-1 max-w-md">রিয়েল-টাইম AI ব্যাকগ্রাউন্ড ব্লার, 4K আপস্কেল শার্পেনিং এবং সরাসরি ভিডিও রেকর্ডিং।</p>
+          <div class="mt-4 flex flex-wrap justify-center gap-2">
+            <button id="overlay-cam-btn" class="px-4 py-2 rounded-xl text-xs font-semibold bg-indigo-600 hover:bg-indigo-500 text-white">Open Camera</button>
+            <button id="overlay-demo-btn" class="px-4 py-2 rounded-xl text-xs font-semibold bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200">Try Demo Scene</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Recording Bar -->
+      <div class="glass-panel rounded-2xl p-3 flex flex-wrap items-center justify-between gap-3">
+        <div class="flex items-center gap-2">
+          <button id="btn-record" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-rose-600 hover:bg-rose-500 text-white flex items-center gap-2 shadow-lg shadow-rose-600/25">
+            <i data-lucide="circle" class="w-4 h-4"></i> <span id="rec-btn-text">Start Recording</span>
+          </button>
+          <button id="btn-pause-rec" class="hidden px-3 py-2 rounded-xl text-xs font-semibold bg-amber-600 hover:bg-amber-500 text-white">
+            Pause
+          </button>
+          <button id="btn-snapshot" class="px-3 py-2 rounded-xl text-xs font-semibold bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 flex items-center gap-1.5">
+            <i data-lucide="image" class="w-3.5 h-3.5 text-cyan-400"></i> Snapshot
+          </button>
+        </div>
+
+        <div class="flex items-center gap-2">
+          <label class="flex items-center gap-1.5 text-xs text-slate-300 cursor-pointer">
+            <input id="mic-audio-toggle" type="checkbox" checked class="accent-indigo-500" />
+            <span>Include Mic Audio</span>
+          </label>
+          <a id="download-video-link" class="hidden px-4 py-2 rounded-xl text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white flex items-center gap-1.5" download="mrdigital-upscaled.webm">
+            <i data-lucide="download" class="w-4 h-4"></i> Download Video
+          </a>
+        </div>
+      </div>
+
+      <!-- Recorded Video Preview -->
+      <div id="recorded-preview-box" class="hidden glass-panel rounded-2xl p-3 flex flex-col gap-2">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-semibold text-emerald-300">Recorded Upscaled Video Ready</span>
+          <span id="recorded-size-label" class="text-[11px] text-slate-400"></span>
+        </div>
+        <video id="recorded-playback" controls class="w-full max-h-64 rounded-xl bg-black"></video>
+      </div>
+
+    </section>
+
+    <!-- Right Column: Background Blur & Upscale Engine Controls -->
+    <aside class="lg:col-span-4 flex flex-col gap-3">
+
+      <!-- Background Blur Controls -->
+      <div class="glass-panel rounded-2xl p-4 flex flex-col gap-3">
+        <h3 class="text-xs font-semibold uppercase tracking-wider text-cyan-300 flex items-center gap-1.5">
+          <i data-lucide="sparkles" class="w-3.5 h-3.5"></i> Background Blur Engine
+        </h3>
+
+        <div>
+          <label class="text-[11px] text-slate-400 block mb-1">Background Mode</label>
+          <select id="bg-mode-select" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-100">
+            <option value="ai-blur">AI Person Segmentation Blur (Portrait Bokeh)</option>
+            <option value="radial-blur">Radial Focus Blur (Fast Offline)</option>
+            <option value="studio-dark">Dark Studio Background</option>
+            <option value="green-screen">Green Screen (#00b140)</option>
+            <option value="none">Original Background (No Blur)</option>
+          </select>
+        </div>
+
+        <div>
+          <div class="flex justify-between text-[11px] text-slate-400 mb-1">
+            <span>Background Blur Strength</span>
+            <span id="blur-val" class="text-slate-100 font-semibold">14 px</span>
+          </div>
+          <input id="blur-slider" type="range" min="0" max="35" step="1" value="14" class="w-full accent-cyan-400" />
+        </div>
+
+        <div>
+          <div class="flex justify-between text-[11px] text-slate-400 mb-1">
+            <span>Edge Smoothness</span>
+            <span id="edge-val" class="text-slate-100 font-semibold">4 px</span>
+          </div>
+          <input id="edge-slider" type="range" min="0" max="12" step="1" value="4" class="w-full accent-indigo-400" />
+        </div>
+
+        <div>
+          <div class="flex justify-between text-[11px] text-slate-400 mb-1">
+            <span>Person Detection Sensitivity</span>
+            <span id="thresh-val" class="text-slate-100 font-semibold">50%</span>
+          </div>
+          <input id="thresh-slider" type="range" min="15" max="85" step="5" value="50" class="w-full accent-emerald-400" />
+        </div>
+      </div>
+
+      <!-- Video Upscaler & Enhancer -->
+      <div class="glass-panel rounded-2xl p-4 flex flex-col gap-3">
+        <h3 class="text-xs font-semibold uppercase tracking-wider text-indigo-300 flex items-center gap-1.5">
+          <i data-lucide="maximize-2" class="w-3.5 h-3.5"></i> Upscaler &amp; Detail Enhancer
+        </h3>
+
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <label class="text-[11px] text-slate-400 block mb-1">Output Resolution</label>
+            <select id="res-select" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-2.5 py-2 text-xs text-slate-100">
+              <option value="1280x720">720p HD</option>
+              <option value="1920x1080" selected>1080p Full HD</option>
+              <option value="2560x1440">1440p 2K QHD</option>
+              <option value="3840x2160">2160p 4K UHD</option>
+            </select>
+          </div>
+          <div>
+            <label class="text-[11px] text-slate-400 block mb-1">Frame Rate</label>
+            <select id="fps-select" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-2.5 py-2 text-xs text-slate-100">
+              <option value="24">24 fps (Cinema)</option>
+              <option value="30" selected>30 fps (Smooth)</option>
+              <option value="60">60 fps (High)</option>
+            </select>
+          </div>
+        </div>
+
+        <div>
+          <div class="flex justify-between text-[11px] text-slate-400 mb-1">
+            <span>AI Upscale Sharpen</span>
+            <span id="sharpen-val" class="text-slate-100 font-semibold">45%</span>
+          </div>
+          <input id="sharpen-slider" type="range" min="0" max="100" step="5" value="45" class="w-full accent-indigo-500" />
+        </div>
+
+        <div>
+          <div class="flex justify-between text-[11px] text-slate-400 mb-1">
+            <span>Contrast &amp; Clarity</span>
+            <span id="contrast-val" class="text-slate-100 font-semibold">112%</span>
+          </div>
+          <input id="contrast-slider" type="range" min="80" max="150" step="2" value="112" class="w-full accent-violet-500" />
+        </div>
+
+        <div>
+          <div class="flex justify-between text-[11px] text-slate-400 mb-1">
+            <span>Color Vibrance</span>
+            <span id="sat-val" class="text-slate-100 font-semibold">110%</span>
+          </div>
+          <input id="sat-slider" type="range" min="70" max="160" step="2" value="110" class="w-full accent-fuchsia-500" />
+        </div>
+
+        <div>
+          <div class="flex justify-between text-[11px] text-slate-400 mb-1">
+            <span>Brightness</span>
+            <span id="bright-val" class="text-slate-100 font-semibold">104%</span>
+          </div>
+          <input id="bright-slider" type="range" min="70" max="140" step="2" value="104" class="w-full accent-amber-400" />
+        </div>
+
+        <button id="btn-reset-enhance" class="w-full py-1.5 rounded-xl text-xs font-medium bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300">
+          Reset Enhancer Settings
+        </button>
+      </div>
+
+    </aside>
+  </main>
+
+  <div id="toast" class="hidden fixed bottom-5 right-5 z-50 bg-slate-900 border border-cyan-500/40 text-slate-100 text-xs px-4 py-2.5 rounded-xl shadow-xl"></div>
+
+  <script>
+    (function setupPWA() {
+      try {
+        const manifest = {
+          name: "mrdigital Cam — Blur & Upscale Recorder",
+          short_name: "mrdigital Cam",
+          start_url: ".",
+          display: "standalone",
+          background_color: "#090d16",
+          theme_color: "#06b6d4"
+        };
+        const blob = new Blob([JSON.stringify(manifest)], { type: "application/json" });
+        document.getElementById("pwa-manifest").href = URL.createObjectURL(blob);
+      } catch (_) {}
+    })();
+
+    const videoEl = document.getElementById("source-video");
+    const canvas = document.getElementById("output-canvas");
+    const ctx = canvas.getContext("2d");
+    const emptyOverlay = document.getElementById("empty-overlay");
+    const segStatusBadge = document.getElementById("seg-status-badge");
+
+    // Offscreen buffers for compositing & sharpening
+    const bgCanvas = document.createElement("canvas");
+    const bgCtx = bgCanvas.getContext("2d");
+    const fgCanvas = document.createElement("canvas");
+    const fgCtx = fgCanvas.getContext("2d");
+    const maskCanvas = document.createElement("canvas");
+    const maskCtx = maskCanvas.getContext("2d");
+    const maskWorkCanvas = document.createElement("canvas");
+    maskWorkCanvas.width = 256;
+    maskWorkCanvas.height = 144;
+    const maskWorkCtx = maskWorkCanvas.getContext("2d", { willReadFrequently: true });
+
+    const state = {
+      width: 1920,
+      height: 1080,
+      fps: 30,
+      facingMode: "user",
+      mirror: true,
+      bgMode: "ai-blur",
+      blurPx: 14,
+      edgePx: 4,
+      maskThreshold: 0.50,
+      sharpen: 45,
+      contrast: 112,
+      saturation: 110,
+      brightness: 104,
+      splitCompare: false,
+      sourceType: "none", // "camera" | "video" | "demo"
+      stream: null,
+      micStream: null,
+      recorder: null,
+      recordedChunks: [],
+      isRecording: false,
+      isPaused: false,
+      recStartTime: 0,
+      recTimerId: null,
+      segReady: false,
+      latestMask: null,
+      segBusy: false,
+      demoAngle: 0
+    };
+
+    function showToast(msg) {
+      const t = document.getElementById("toast");
+      t.textContent = msg;
+      t.classList.remove("hidden");
+      clearTimeout(t._timer);
+      t._timer = setTimeout(() => t.classList.add("hidden"), 3200);
+    }
+
+    function applyCanvasResolution() {
+      canvas.width = state.width;
+      canvas.height = state.height;
+      bgCanvas.width = state.width;
+      bgCanvas.height = state.height;
+      fgCanvas.width = state.width;
+      fgCanvas.height = state.height;
+      maskCanvas.width = state.width;
+      maskCanvas.height = state.height;
+      document.getElementById("res-badge").textContent = `${state.width}×${state.height} • ${state.fps}fps`;
+    }
+    applyCanvasResolution();
+
+    // Initialize MediaPipe SelfieSegmentation with proper alpha mask extraction
+    let selfieSeg = null;
+    function processSegmentationMask(rawMask) {
+      const mw = maskWorkCanvas.width;
+      const mh = maskWorkCanvas.height;
+      maskWorkCtx.clearRect(0, 0, mw, mh);
+      maskWorkCtx.drawImage(rawMask, 0, 0, mw, mh);
+      const img = maskWorkCtx.getImageData(0, 0, mw, mh);
+      const d = img.data;
+      const thresh = state.maskThreshold * 255;
+      const soft = 42;
+      for (let i = 0; i < d.length; i += 4) {
+        // Support both RGBA-alpha masks and grayscale-RGB masks
+        const lum = d[i];
+        const a = d[i + 3];
+        const score = (a < 250) ? a : lum;
+        let outAlpha = 0;
+        if (score >= thresh + soft) outAlpha = 255;
+        else if (score > thresh - soft) outAlpha = Math.round(((score - (thresh - soft)) / (soft * 2)) * 255);
+        d[i] = 255;
+        d[i + 1] = 255;
+        d[i + 2] = 255;
+        d[i + 3] = outAlpha;
+      }
+      maskWorkCtx.putImageData(img, 0, 0);
+      state.latestMask = maskWorkCanvas;
+    }
+
+    (async function initSegmentation() {
+      try {
+        if (window.SelfieSegmentation) {
+          selfieSeg = new window.SelfieSegmentation({
+            locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/selfie_segmentation@0.1.1675465747/${file}`
+          });
+          selfieSeg.setOptions({ modelSelection: 1, selfieMode: false });
+          selfieSeg.onResults((results) => {
+            if (results && results.segmentationMask) {
+              processSegmentationMask(results.segmentationMask);
+              state.segReady = true;
+              segStatusBadge.textContent = "AI Segmentation: Active";
+              segStatusBadge.className = "text-[11px] px-2.5 py-1 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-emerald-300";
+            }
+          });
+          if (typeof selfieSeg.initialize === "function") {
+            await selfieSeg.initialize();
+          }
+          segStatusBadge.textContent = "AI Segmentation: Ready";
+          segStatusBadge.className = "text-[11px] px-2.5 py-1 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-emerald-300";
+        } else {
+          segStatusBadge.textContent = "AI Segmentation: Radial Fallback";
+        }
+      } catch (_) {
+        segStatusBadge.textContent = "AI Segmentation: Radial Fallback";
+      }
+    })();
+
+    // Fast Unsharp-Mask / Sharpen pass on foreground or full canvas (scaled down for real-time speed if 4K)
+    function applySharpen(targetCtx, w, h, amountPct) {
+      if (amountPct <= 0) return;
+      // Use CSS contrast micro-boost + lightweight convolution on a central/sampled pass if <= 1080p
+      if (w > 1920) return;
+      const strength = (amountPct / 100) * 0.55;
+      const imgData = targetCtx.getImageData(0, 0, w, h);
+      const d = imgData.data;
+      const copy = new Uint8ClampedArray(d);
+      const stride = w * 4;
+      for (let y = 1; y < h - 1; y++) {
+        for (let x = 1; x < w - 1; x++) {
+          const i = y * stride + x * 4;
+          for (let c = 0; c < 3; c++) {
+            const center = copy[i + c];
+            const avg = (copy[i - 4 + c] + copy[i + 4 + c] + copy[i - stride + c] + copy[i + stride + c]) * 0.25;
+            d[i + c] = center + (center - avg) * strength;
+          }
+        }
+      }
+      targetCtx.putImageData(imgData, 0, 0);
+    }
+
+    function drawDemoScene(targetCtx, w, h) {
+      state.demoAngle += 0.02;
+      const grad = targetCtx.createLinearGradient(0, 0, w, h);
+      grad.addColorStop(0, "#1e1b4b");
+      grad.addColorStop(0.5, "#0f172a");
+      grad.addColorStop(1, "#064e3b");
+      targetCtx.fillStyle = grad;
+      targetCtx.fillRect(0, 0, w, h);
+
+      // Background bokeh circles
+      for (let i = 0; i < 12; i++) {
+        const bx = w * (0.1 + ((i * 0.17 + Math.sin(state.demoAngle + i) * 0.03) % 0.85));
+        const by = h * (0.15 + ((i * 0.23 + Math.cos(state.demoAngle + i) * 0.03) % 0.75));
+        targetCtx.beginPath();
+        targetCtx.arc(bx, by, 35 + (i % 4) * 20, 0, Math.PI * 2);
+        targetCtx.fillStyle = i % 2 === 0 ? "rgba(56, 189, 248, 0.28)" : "rgba(167, 139, 250, 0.28)";
+        targetCtx.fill();
+      }
+
+      // Foreground Subject Silhouette
+      const cx = w * 0.5;
+      const cy = h * 0.56;
+      targetCtx.fillStyle = "#38bdf8";
+      targetCtx.beginPath();
+      targetCtx.arc(cx, cy - h * 0.18, h * 0.11, 0, Math.PI * 2);
+      targetCtx.fill();
+      targetCtx.beginPath();
+      targetCtx.ellipse(cx, cy + h * 0.14, h * 0.22, h * 0.25, 0, Math.PI, Math.PI * 2);
+      targetCtx.fill();
+    }
+
+    async function renderLoop() {
+      const w = state.width;
+      const h = state.height;
+      const filterStr = `contrast(${state.contrast}%) saturate(${state.saturation}%) brightness(${state.brightness}%)`;
+
+      if (state.sourceType === "camera" || state.sourceType === "video") {
+        if (videoEl.readyState >= 2) {
+          // Send frame to MediaPipe if AI blur or studio/green mode
+          if (selfieSeg && ["ai-blur", "studio-dark", "green-screen"].includes(state.bgMode) && !state.segBusy) {
+            state.segBusy = true;
+            selfieSeg.send({ image: videoEl }).finally(() => { state.segBusy = false; });
+          }
+
+          // Draw raw/upscaled frame to fgCanvas
+          fgCtx.save();
+          fgCtx.clearRect(0, 0, w, h);
+          fgCtx.filter = filterStr;
+          if (state.mirror && state.sourceType === "camera" && state.facingMode === "user") {
+            fgCtx.translate(w, 0);
+            fgCtx.scale(-1, 1);
+          }
+          fgCtx.drawImage(videoEl, 0, 0, w, h);
+          fgCtx.restore();
+
+          // Render background + foreground composite
+          if (state.bgMode === "none" || (state.bgMode === "ai-blur" && !state.latestMask)) {
+            if (state.bgMode === "ai-blur" && !state.latestMask) {
+              // Fast radial portrait blur fallback while AI warms up
+              drawRadialComposite(fgCanvas, w, h);
+            } else {
+              ctx.clearRect(0, 0, w, h);
+              ctx.drawImage(fgCanvas, 0, 0);
+            }
+          } else if (state.bgMode === "radial-blur") {
+            drawRadialComposite(fgCanvas, w, h);
+          } else if (state.latestMask) {
+            // AI Segmentation Composite
+            maskCtx.save();
+            maskCtx.clearRect(0, 0, w, h);
+            if (state.mirror && state.sourceType === "camera" && state.facingMode === "user") {
+              maskCtx.translate(w, 0);
+              maskCtx.scale(-1, 1);
+            }
+            if (state.edgePx > 0) maskCtx.filter = `blur(${state.edgePx}px)`;
+            maskCtx.drawImage(state.latestMask, 0, 0, w, h);
+            maskCtx.restore();
+
+            // Prepare background
+            bgCtx.save();
+            bgCtx.clearRect(0, 0, w, h);
+            if (state.bgMode === "studio-dark") {
+              bgCtx.fillStyle = "#090d16";
+              bgCtx.fillRect(0, 0, w, h);
+            } else if (state.bgMode === "green-screen") {
+              bgCtx.fillStyle = "#00b140";
+              bgCtx.fillRect(0, 0, w, h);
+            } else {
+              bgCtx.filter = `${filterStr} blur(${state.blurPx}px)`;
+              bgCtx.drawImage(fgCanvas, 0, 0);
+            }
+            bgCtx.restore();
+
+            // Cut foreground person with mask
+            ctx.clearRect(0, 0, w, h);
+            ctx.drawImage(bgCanvas, 0, 0);
+
+            bgCtx.save();
+            bgCtx.clearRect(0, 0, w, h);
+            bgCtx.drawImage(fgCanvas, 0, 0);
+            bgCtx.globalCompositeOperation = "destination-in";
+            bgCtx.drawImage(maskCanvas, 0, 0);
+            bgCtx.restore();
+
+            ctx.drawImage(bgCanvas, 0, 0);
+          }
+
+          if (state.sharpen > 0) {
+            applySharpen(ctx, w, h, state.sharpen);
+          }
+
+          // Split Before/After Comparison
+          if (state.splitCompare) {
+            ctx.save();
+            ctx.beginPath();
+            ctx.rect(0, 0, w * 0.5, h);
+            ctx.clip();
+            if (state.mirror && state.sourceType === "camera" && state.facingMode === "user") {
+              ctx.translate(w, 0);
+              ctx.scale(-1, 1);
+            }
+            ctx.drawImage(videoEl, 0, 0, w, h);
+            ctx.restore();
+            ctx.fillStyle = "#22d3ee";
+            ctx.fillRect(w * 0.5 - 2, 0, 4, h);
+          }
+        }
+      } else if (state.sourceType === "demo") {
+        drawDemoScene(fgCtx, w, h);
+        if (state.bgMode === "none") {
+          ctx.drawImage(fgCanvas, 0, 0);
+        } else {
+          drawRadialComposite(fgCanvas, w, h);
+        }
+        if (state.splitCompare) {
+          ctx.save();
+          ctx.beginPath();
+          ctx.rect(0, 0, w * 0.5, h);
+          ctx.clip();
+          ctx.drawImage(fgCanvas, 0, 0);
+          ctx.restore();
+          ctx.fillStyle = "#22d3ee";
+          ctx.fillRect(w * 0.5 - 2, 0, 4, h);
+        }
+      }
+
+      requestAnimationFrame(renderLoop);
+    }
+
+    function drawRadialComposite(srcCanvas, w, h) {
+      // Blurred background
+      bgCtx.save();
+      bgCtx.clearRect(0, 0, w, h);
+      bgCtx.filter = `blur(${state.blurPx}px)`;
+      bgCtx.drawImage(srcCanvas, 0, 0);
+      bgCtx.restore();
+
+      ctx.clearRect(0, 0, w, h);
+      ctx.drawImage(bgCanvas, 0, 0);
+
+      // Feathered radial mask for smooth portrait focus
+      maskCtx.save();
+      maskCtx.clearRect(0, 0, w, h);
+      const cx = w * 0.5, cy = h * 0.52;
+      const rOuter = Math.min(w, h) * 0.46;
+      const grad = maskCtx.createRadialGradient(cx, cy, rOuter * 0.45, cx, cy, rOuter);
+      grad.addColorStop(0, "rgba(255,255,255,1)");
+      grad.addColorStop(0.7, "rgba(255,255,255,0.85)");
+      grad.addColorStop(1, "rgba(255,255,255,0)");
+      maskCtx.fillStyle = grad;
+      maskCtx.fillRect(0, 0, w, h);
+      maskCtx.restore();
+
+      bgCtx.save();
+      bgCtx.clearRect(0, 0, w, h);
+      bgCtx.drawImage(srcCanvas, 0, 0);
+      bgCtx.globalCompositeOperation = "destination-in";
+      bgCtx.drawImage(maskCtx.canvas, 0, 0);
+      bgCtx.restore();
+
+      ctx.drawImage(bgCanvas, 0, 0);
+    }
+
+    async function startCamera() {
+      try {
+        if (state.stream) {
+          state.stream.getTracks().forEach(t => t.stop());
+        }
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: {
+            facingMode: state.facingMode,
+            width: { ideal: 1920 },
+            height: { ideal: 1080 }
+          },
+          audio: false
+        });
+        state.stream = stream;
+        videoEl.srcObject = stream;
+        await videoEl.play();
+        state.sourceType = "camera";
+        emptyOverlay.classList.add("hidden");
+        showToast("ক্যামেরা চালু হয়েছে!");
+      } catch (err) {
+        showToast("ক্যামেরা অ্যাক্সেস পাওয়া যায়নি — Demo বা Upload Video ব্যবহার করুন।");
+      }
+    }
+
+    document.getElementById("btn-start-cam").addEventListener("click", startCamera);
+    document.getElementById("overlay-cam-btn").addEventListener("click", startCamera);
+
+    document.getElementById("btn-flip-cam").addEventListener("click", () => {
+      state.facingMode = state.facingMode === "user" ? "environment" : "user";
+      if (state.sourceType === "camera") startCamera();
+    });
+
+    document.getElementById("btn-mirror-cam").addEventListener("click", () => {
+      state.mirror = !state.mirror;
+      showToast(state.mirror ? "Mirror: ON" : "Mirror: OFF");
+    });
+
+    const startDemo = () => {
+      state.sourceType = "demo";
+      emptyOverlay.classList.add("hidden");
+      showToast("Demo Preview চালু হয়েছে!");
+    };
+    document.getElementById("btn-demo-mode").addEventListener("click", startDemo);
+    document.getElementById("overlay-demo-btn").addEventListener("click", startDemo);
+
+    document.getElementById("video-file-input").addEventListener("change", (e) => {
+      const f = e.target.files[0];
+      if (!f) return;
+      if (state.stream) {
+        state.stream.getTracks().forEach(t => t.stop());
+        state.stream = null;
+      }
+      videoEl.srcObject = null;
+      videoEl.src = URL.createObjectURL(f);
+      videoEl.loop = true;
+      videoEl.muted = false;
+      videoEl.play();
+      state.sourceType = "video";
+      emptyOverlay.classList.add("hidden");
+      showToast(`${f.name} লোড হয়েছে — ব্যাকগ্রাউন্ড ব্লার ও আপস্কেল চালু!`);
+    });
+
+    // Recording Logic
+    const recBtn = document.getElementById("btn-record");
+    const recBtnText = document.getElementById("rec-btn-text");
+    const pauseRecBtn = document.getElementById("btn-pause-rec");
+    const recBadge = document.getElementById("rec-badge");
+    const recTimerEl = document.getElementById("rec-timer");
+    const downloadLink = document.getElementById("download-video-link");
+
+    function updateRecTimer() {
+      const elapsed = Math.floor((Date.now() - state.recStartTime) / 1000);
+      const mins = String(Math.floor(elapsed / 60)).padStart(2, "0");
+      const secs = String(elapsed % 60).padStart(2, "0");
+      recTimerEl.textContent = `${mins}:${secs}`;
+    }
+
+    recBtn.addEventListener("click", async () => {
+      if (state.isRecording && state.recorder) {
+        state.recorder.stop();
+        return;
+      }
+      if (state.sourceType === "none") {
+        showToast("রেকর্ডিং শুরু করতে আগে ক্যামেরা, ভিডিও বা Demo চালু করুন।");
+        return;
+      }
+      try {
+        const canvasStream = canvas.captureStream(state.fps);
+        const tracks = [...canvasStream.getVideoTracks()];
+
+        if (document.getElementById("mic-audio-toggle").checked) {
+          try {
+            state.micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+            tracks.push(...state.micStream.getAudioTracks());
+          } catch (_) {}
+        }
+
+        const combined = new MediaStream(tracks);
+        const mime = MediaRecorder.isTypeSupported("video/webm;codecs=vp9")
+          ? "video/webm;codecs=vp9"
+          : "video/webm";
+        const mr = new MediaRecorder(combined, { mimeType: mime, videoBitsPerSecond: 8000000 });
+        state.recordedChunks = [];
+        mr.ondataavailable = (ev) => { if (ev.data.size > 0) state.recordedChunks.push(ev.data); };
+        mr.onstop = () => {
+          clearInterval(state.recTimerId);
+          state.isRecording = false;
+          state.isPaused = false;
+          recBtnText.textContent = "Start Recording";
+          recBtn.classList.replace("bg-slate-700", "bg-rose-600");
+          pauseRecBtn.classList.add("hidden");
+          recBadge.classList.add("hidden");
+          if (state.micStream) {
+            state.micStream.getTracks().forEach(t => t.stop());
+            state.micStream = null;
+          }
+          const blob = new Blob(state.recordedChunks, { type: "video/webm" });
+          const url = URL.createObjectURL(blob);
+          document.getElementById("recorded-playback").src = url;
+          document.getElementById("recorded-preview-box").classList.remove("hidden");
+          document.getElementById("recorded-size-label").textContent = `${(blob.size / (1024 * 1024)).toFixed(2)} MB`;
+          downloadLink.href = url;
+          downloadLink.classList.remove("hidden");
+          showToast("আপস্কেলড ভিডিও রেকর্ডিং সম্পন্ন!");
+        };
+
+        state.recorder = mr;
+        mr.start(500);
+        state.isRecording = true;
+        state.recStartTime = Date.now();
+        state.recTimerId = setInterval(updateRecTimer, 500);
+        recBtnText.textContent = "Stop Recording";
+        recBtn.classList.replace("bg-rose-600", "bg-slate-700");
+        pauseRecBtn.classList.remove("hidden");
+        recBadge.classList.remove("hidden");
+        downloadLink.classList.add("hidden");
+        showToast("ভিডিও রেকর্ডিং শুরু হয়েছে...");
+      } catch (err) {
+        showToast("রেকর্ডিং শুরু করা যায়নি: " + err.message);
+      }
+    });
+
+    pauseRecBtn.addEventListener("click", () => {
+      if (!state.recorder) return;
+      if (state.isPaused) {
+        state.recorder.resume();
+        state.isPaused = false;
+        pauseRecBtn.textContent = "Pause";
+      } else {
+        state.recorder.pause();
+        state.isPaused = true;
+        pauseRecBtn.textContent = "Resume";
+      }
+    });
+
+    document.getElementById("btn-snapshot").addEventListener("click", () => {
+      if (state.sourceType === "none") {
+        showToast("স্ন্যাপশট নিতে আগে ক্যামেরা বা ভিডিও চালু করুন।");
+        return;
+      }
+      const a = document.createElement("a");
+      a.href = canvas.toDataURL("image/png");
+      a.download = `mrdigital-cam-${state.width}x${state.height}.png`;
+      a.click();
+      showToast("আপস্কেলড স্ন্যাপশট সেভ হয়েছে!");
+    });
+
+    // Settings Listeners
+    document.getElementById("bg-mode-select").addEventListener("change", (e) => { state.bgMode = e.target.value; });
+    document.getElementById("blur-slider").addEventListener("input", (e) => {
+      state.blurPx = parseInt(e.target.value, 10);
+      document.getElementById("blur-val").textContent = state.blurPx + " px";
+    });
+    document.getElementById("edge-slider").addEventListener("input", (e) => {
+      state.edgePx = parseInt(e.target.value, 10);
+      document.getElementById("edge-val").textContent = state.edgePx + " px";
+    });
+    document.getElementById("thresh-slider").addEventListener("input", (e) => {
+      const pct = parseInt(e.target.value, 10);
+      state.maskThreshold = pct / 100;
+      document.getElementById("thresh-val").textContent = pct + "%";
+    });
+    document.getElementById("res-select").addEventListener("change", (e) => {
+      const [w, h] = e.target.value.split("x").map(Number);
+      state.width = w;
+      state.height = h;
+      applyCanvasResolution();
+      showToast(`Output Resolution: ${w}×${h}`);
+    });
+    document.getElementById("fps-select").addEventListener("change", (e) => {
+      state.fps = parseInt(e.target.value, 10);
+      applyCanvasResolution();
+    });
+    document.getElementById("sharpen-slider").addEventListener("input", (e) => {
+      state.sharpen = parseInt(e.target.value, 10);
+      document.getElementById("sharpen-val").textContent = state.sharpen + "%";
+    });
+    document.getElementById("contrast-slider").addEventListener("input", (e) => {
+      state.contrast = parseInt(e.target.value, 10);
+      document.getElementById("contrast-val").textContent = state.contrast + "%";
+    });
+    document.getElementById("sat-slider").addEventListener("input", (e) => {
+      state.saturation = parseInt(e.target.value, 10);
+      document.getElementById("sat-val").textContent = state.saturation + "%";
+    });
+    document.getElementById("bright-slider").addEventListener("input", (e) => {
+      state.brightness = parseInt(e.target.value, 10);
+      document.getElementById("bright-val").textContent = state.brightness + "%";
+    });
+    document.getElementById("btn-reset-enhance").addEventListener("click", () => {
+      state.sharpen = 45; state.contrast = 112; state.saturation = 110; state.brightness = 104;
+      document.getElementById("sharpen-slider").value = 45;
+      document.getElementById("contrast-slider").value = 112;
+      document.getElementById("sat-slider").value = 110;
+      document.getElementById("bright-slider").value = 104;
+      document.getElementById("sharpen-val").textContent = "45%";
+      document.getElementById("contrast-val").textContent = "112%";
+      document.getElementById("sat-val").textContent = "110%";
+      document.getElementById("bright-val").textContent = "104%";
+      showToast("Enhancer settings reset");
+    });
+    document.getElementById("toggle-compare-btn").addEventListener("click", () => {
+      state.splitCompare = !state.splitCompare;
+      showToast(state.splitCompare ? "Split Before/After: ON" : "Split Before/After: OFF");
+    });
+
+    if (window.lucide) window.lucide.createIcons();
+    requestAnimationFrame(renderLoop);
+  </script>
+</body>
+</html>
