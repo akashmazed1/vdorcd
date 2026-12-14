@@ -148,7 +148,7 @@
             <input id="mic-audio-toggle" type="checkbox" checked class="accent-indigo-500" />
             <span>Include Mic Audio</span>
           </label>
-          <a id="download-video-link" class="hidden px-4 py-2 rounded-xl text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white flex items-center gap-1.5" download="mrdigital-upscaled.webm">
+          <a id="download-video-link" class="hidden px-4 py-2 rounded-xl text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white flex items-center gap-1.5" download="mrdigital-upscaled.mp4">
             <i data-lucide="download" class="w-4 h-4"></i> Download Video
           </a>
         </div>
@@ -834,8 +834,9 @@
         }
 
         const combined = new MediaStream(tracks);
-        const candidates = ["video/webm;codecs=vp9,opus", "video/webm;codecs=vp8,opus", "video/webm", "video/mp4"];
+        const candidates = ["video/mp4;codecs=avc1.42E01E,mp4a.40.2", "video/mp4", "video/webm;codecs=vp9,opus", "video/webm;codecs=vp8,opus", "video/webm"];
         const mime = candidates.find(m => typeof MediaRecorder !== "undefined" && MediaRecorder.isTypeSupported(m));
+        state.recMime = mime || "";
         const mr = mime
           ? new MediaRecorder(combined, { mimeType: mime, videoBitsPerSecond: 6000000 })
           : new MediaRecorder(combined);
@@ -853,12 +854,14 @@
             state.micStream.getTracks().forEach(t => t.stop());
             state.micStream = null;
           }
-          const blob = new Blob(state.recordedChunks, { type: "video/webm" });
+          const isMp4 = (state.recMime || "").includes("mp4");
+          const blob = new Blob(state.recordedChunks, { type: isMp4 ? "video/mp4" : "video/webm" });
           const url = URL.createObjectURL(blob);
           document.getElementById("recorded-playback").src = url;
           document.getElementById("recorded-preview-box").classList.remove("hidden");
           document.getElementById("recorded-size-label").textContent = `${(blob.size / (1024 * 1024)).toFixed(2)} MB`;
           downloadLink.href = url;
+          downloadLink.download = isMp4 ? "mrdigital-upscaled.mp4" : "mrdigital-upscaled.webm";
           downloadLink.classList.remove("hidden");
           showToast("আপস্কেলড ভিডিও রেকর্ডিং সম্পন্ন!");
         };
